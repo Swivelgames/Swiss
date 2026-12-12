@@ -97,6 +97,14 @@ fn claim_ids_follow_workspace_selection_and_disappear_after_release() {
 		assert_eq!(candidates(&inner, &words, index), [id]);
 	}
 	assert!(candidates(root, &["unclaim", prefix, "--workspace=absent"], 2).is_empty());
+	assert_eq!(
+		candidates(
+			&inner,
+			&["--workspace=..", "unclaim", nested, "--workspace=."],
+			3
+		),
+		[nested]
+	);
 	cli(root, &["unclaim", id], 0);
 	assert!(candidates(root, &["unclaim", prefix], 2).is_empty());
 }

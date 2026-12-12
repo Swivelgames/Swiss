@@ -180,6 +180,14 @@ fn workspace_selection_is_exact_and_independent_from_target_paths() {
 		cli(&child, &["--workspace", "..", "check", "../external"], 0)["status"],
 		"claimed"
 	);
+	assert_eq!(
+		cli(
+			&child,
+			&["--workspace=..", "check", "../external", "--workspace=."],
+			0,
+		)["status"],
+		"clear"
+	);
 }
 
 #[test]

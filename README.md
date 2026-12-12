@@ -41,6 +41,8 @@ If your agent does not discover that directory automatically, point it at the fi
 
 Checks, claims, listings and releases discover the nearest ancestor workspace or accept an exact `--workspace <directory>`. Relative target paths resolve from the process working directory, including when a different workspace is selected. Structured clients can use absolute paths to choose both explicitly.
 
+Launch a server with `swiss --workspace <directory> rpc` or `swiss --workspace <directory> mcp` to set its default workspace. Each request can override that default by supplying `workspace`. Initialization still takes a directory as its input.
+
 Supply `--json` for a machine-readable CLI result. A completed check exits zero whether clear or claimed. An undetermined check, a refused claim, or an invalid invocation exits nonzero. An acquisition conflict identifies the supplied path, overlapping location, claim ID, and optional owner. The ID alone identifies the claim for extension.
 
 Claims persist across process exits. Copy an ID from `swiss list` and pass it to `swiss unclaim` to release its reservation. The files remain in place. Structured releases return the ID and a `released` boolean. A retry with an old ID returns `false` even if someone has since claimed the same paths under a new ID.

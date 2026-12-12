@@ -23,6 +23,7 @@ type SwissEntry<I, O, E> = Entry<I, O, E, ()>;
 /// Build the shared action registry with the input bindings and views for each host.
 pub fn application() -> Result<Application, RegistrationError> {
 	let mut app = Application::new("swiss", env!("CARGO_PKG_VERSION"))?;
+	app.root_path_option("workspace", "workspace", "Select a Swiss workspace")?;
 	app.register(init::entry()?)?;
 	app.register(check::entry()?)?;
 	app.register(claim::entry()?)?;

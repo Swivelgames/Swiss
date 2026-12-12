@@ -1,5 +1,5 @@
 //! Shell queries describe possible input without preparing an action.
-use crate::{claims::Claim, paths, selectors::Selectors, store::Store};
+use crate::{claims::Claim, paths, selectors, store::Store};
 use clap::{Arg, Command, ValueHint};
 use std::ffi::{OsStr, OsString};
 use trine::cli::completion::{self, Candidate, Context, OptionValue};
@@ -38,20 +38,14 @@ fn completion_command(command: Command, words: &[OsString], cursor: usize) -> Co
 	}
 
 	// Until a target is supplied, both a path and an action name are valid.
-	command
-		.arg(Arg::new("path").value_hint(ValueHint::AnyPath))
-		.arg(
-			Arg::new("workspace")
-				.long("workspace")
-				.value_hint(ValueHint::DirPath),
-		)
+	command.arg(Arg::new("path").value_hint(ValueHint::AnyPath))
 }
 
 fn follows_shorthand(before_cursor: &[OsString]) -> bool {
-	let index = Selectors::read(before_cursor).action_index;
+	let index = selectors::action_index(before_cursor);
 	before_cursor
 		.get(index)
-		.is_some_and(|word| !crate::selectors::is_explicit_action(word))
+		.is_some_and(|word| !selectors::is_explicit_action(word))
 }
 
 /// Suggest active claim IDs from the selected workspace and attach display context.
@@ -99,16 +93,9 @@ fn claim_candidate(claim: Claim, root: &std::path::Path) -> Candidate {
 }
 
 fn selected_store(context: &Context) -> Option<Store> {
-	// Trine resolves fields within the action. Swiss also accepts leading selectors.
-	let leading = Selectors::read(&context.arguments).workspace;
-	let workspace = match (leading, context.field("workspace")) {
-		(OptionValue::Absent, OptionValue::Absent) => None,
-		(OptionValue::Present(path), OptionValue::Absent)
-		| (OptionValue::Absent, OptionValue::Present(path))
-			if !path.is_empty() =>
-		{
-			Some(path)
-		}
+	let workspace = match context.field("workspace") {
+		OptionValue::Absent => None,
+		OptionValue::Present(path) if !path.is_empty() => Some(path),
 		_ => return None,
 	};
 	let path = workspace.map(|value| paths::native(context.cwd.join(value)));

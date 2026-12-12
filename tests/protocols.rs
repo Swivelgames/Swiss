@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use std::{
 	io::{BufRead, BufReader, Write},
 	path::Path,
-	process::{Child, ChildStdin, Stdio},
+	process::{Child, ChildStdin, Command, Stdio},
 	sync::mpsc::{Receiver, channel},
 	thread,
 	time::Duration,
@@ -21,8 +21,11 @@ struct Connection {
 
 impl Connection {
 	fn open(root: &Path, host: &str) -> Self {
-		let mut child = command(root)
-			.arg(host)
+		Self::spawn(command(root).arg(host))
+	}
+
+	fn spawn(command: &mut Command) -> Self {
+		let mut child = command
 			.stdin(Stdio::piped())
 			.stdout(Stdio::piped())
 			.spawn()
@@ -182,6 +185,53 @@ fn list_and_unclaim_share_state_across_all_interfaces() {
 		json!({"claim_id":created["claim_id"],"released":false})
 	);
 	assert_eq!(cli(root, &["list"], 0), json!({"claims":[]}));
+}
+
+#[test]
+fn host_workspace_is_a_default_for_each_call() {
+	let fixture = tempdir().unwrap();
+	let cwd = fixture.path();
+	let primary = cwd.join("primary");
+	let secondary = cwd.join("secondary");
+	cli(cwd, &["init", "primary"], 0);
+	cli(cwd, &["init", "secondary"], 0);
+
+	let first = cli(&primary, &["claim", "--reserve", "one"], 0);
+	let second = cli(&secondary, &["claim", "--reserve", "two"], 0);
+	let default = json!({"claims":[first]});
+	let explicit = json!({"claims":[second]});
+	let override_input = json!({"workspace":"secondary"});
+	let invalid = json!({"workspace":false});
+
+	let mut rpc = Connection::spawn(command(cwd).args(["--workspace", "primary", "rpc"]));
+	assert_eq!(rpc.rpc("list", json!({}))["result"], default);
+	assert_eq!(rpc.rpc("list", override_input.clone())["result"], explicit);
+	assert!(rpc.rpc("list", invalid.clone())["error"].is_object());
+	assert_eq!(rpc.rpc("list", json!({}))["result"], default);
+
+	let mut mcp = Connection::spawn(command(cwd).args(["--workspace=primary", "mcp"]));
+	mcp.initialize_mcp();
+	assert_eq!(mcp.mcp("list", json!({}))["structuredContent"], default);
+	assert_eq!(
+		mcp.mcp("list", override_input)["structuredContent"],
+		explicit
+	);
+	assert_eq!(mcp.mcp("list", invalid)["isError"], true);
+	assert_eq!(mcp.mcp("list", json!({}))["structuredContent"], default);
+}
+
+#[test]
+fn servers_reject_cli_json_output() {
+	let fixture = tempdir().unwrap();
+	for host in ["rpc", "mcp"] {
+		for args in [["--json", host], [host, "--json"]] {
+			let output = command(fixture.path()).args(args).output().unwrap();
+
+			assert!(!output.status.success());
+			assert!(output.stdout.is_empty());
+			assert!(String::from_utf8_lossy(&output.stderr).contains("--json"));
+		}
+	}
 }
 
 #[cfg(unix)]

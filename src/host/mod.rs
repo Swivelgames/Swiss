@@ -1,6 +1,7 @@
 //! Host commands and the bare-path shorthand around Trine's action catalog.
 mod presentation;
-use crate::{actions, completion, selectors::Selectors};
+
+use crate::{actions, completion, selectors};
 use clap::{Arg, Command, error::ErrorKind};
 use std::{error::Error, ffi::OsString};
 use trine::{
@@ -14,7 +15,6 @@ use trine::{
 /// Select completion, stdio serving or a command-line action from native arguments.
 pub fn run(mut args: Vec<OsString>) -> Result<u8, Box<dyn Error>> {
 	let mut app = actions::application()?;
-	let settings = presentation::load(&app, &args)?;
 	let output = CliViewContext::default();
 
 	if trine::cli::completion::requested() {
@@ -22,6 +22,13 @@ pub fn run(mut args: Vec<OsString>) -> Result<u8, Box<dyn Error>> {
 		output.stdout.write_all(&bytes)?;
 		return Ok(0);
 	}
+
+	if args.len() == 1 {
+		args.push("--help".into());
+	}
+	let index = select_action(&mut args);
+	let action = args.get(index).and_then(|word| word.to_str());
+	let settings = presentation::load(&app, &args, action)?;
 
 	if output.stdout.is_terminal()
 		&& settings
@@ -31,21 +38,16 @@ pub fn run(mut args: Vec<OsString>) -> Result<u8, Box<dyn Error>> {
 		app.cli_heading(actions::heading(&output.stdout));
 	}
 
-	if args.len() == 1 {
-		args.push("--help".into());
-	}
-	select_action(&mut args);
-
-	match args[1].to_str() {
+	match action {
 		Some("help" | "-h" | "--help" | "-V" | "--version" | "rpc" | "mcp" | "completion") => {
-			run_host(&app, &args, &output)
+			run_host(&mut app, &args, &output)
 		}
 		_ => run_action(&app, args, output),
 	}
 }
 
 fn run_host(
-	app: &Application,
+	app: &mut Application,
 	args: &[OsString],
 	output: &CliViewContext,
 ) -> Result<u8, Box<dyn Error>> {
@@ -75,7 +77,14 @@ fn run_host(
 		return Ok(0);
 	}
 
-	serve(app, args)
+	app.configure_server(&matches)?;
+	let shutdown = Cancellation::new();
+	match matches.subcommand_name() {
+		Some("mcp") => mcp::run_stdio(app, shutdown)?,
+		Some("rpc") => rpc::run_stdio(app, shutdown)?,
+		_ => unreachable!("host dispatch handles display, completion, MCP and RPC"),
+	}
+	Ok(0)
 }
 
 fn command(app: &Application) -> Command {
@@ -97,18 +106,15 @@ fn command(app: &Application) -> Command {
 		)
 }
 
-fn select_action(args: &mut Vec<OsString>) {
-	let index = Selectors::read(args).action_index;
-
+fn select_action(args: &mut Vec<OsString>) -> usize {
+	let index = selectors::action_index(args);
 	if args
 		.get(index)
-		.is_some_and(|word| crate::selectors::is_explicit_action(word))
+		.is_some_and(|word| !selectors::is_explicit_action(word))
 	{
-		let action = args.remove(index);
-		args.insert(1, action);
-	} else {
-		args.insert(1, "check".into());
+		args.insert(index, "check".into());
 	}
+	index
 }
 
 fn run_action(
@@ -148,17 +154,4 @@ fn run_action(
 			Ok(report.exit_code())
 		}
 	}
-}
-
-fn serve(app: &Application, args: &[OsString]) -> Result<u8, Box<dyn Error>> {
-	if args.len() != 2 {
-		return Err(format!("{} takes no arguments", args[1].to_string_lossy()).into());
-	}
-	let shutdown = Cancellation::new();
-	if args[1] == "mcp" {
-		mcp::run_stdio(app, shutdown)?;
-	} else {
-		rpc::run_stdio(app, shutdown)?;
-	}
-	Ok(0)
 }
