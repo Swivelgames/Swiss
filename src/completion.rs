@@ -1,7 +1,10 @@
 //! Shell queries describe possible input without preparing an action.
 use crate::{claims::Claim, paths, selectors, store::Store};
 use clap::{Arg, Command, ValueHint};
-use std::ffi::{OsStr, OsString};
+use std::{
+	ffi::{OsStr, OsString},
+	path::Path,
+};
 use trine::cli::completion::{self, Candidate, Context, OptionValue};
 
 pub(super) fn reply(command: Command, args: Vec<OsString>) -> Vec<u8> {
@@ -57,6 +60,10 @@ pub(crate) fn claim_ids(context: &Context, prefix: &OsStr) -> Vec<Candidate> {
 		return Vec::new();
 	};
 
+	let root = store.root();
+	// Claim paths are resolved before they are stored.
+	let canonical_root = root.canonicalize().ok();
+
 	claims
 		.into_records()
 		.into_iter()
@@ -66,23 +73,19 @@ pub(crate) fn claim_ids(context: &Context, prefix: &OsStr) -> Vec<Candidate> {
 				.as_bytes()
 				.starts_with(prefix.as_encoded_bytes())
 		})
-		.map(|claim| claim_candidate(claim, store.root()))
+		.map(|claim| claim_candidate(claim, root, canonical_root.as_deref()))
 		.collect()
 }
 
-fn claim_candidate(claim: Claim, root: &std::path::Path) -> Candidate {
+fn claim_candidate(claim: Claim, root: &Path, canonical_root: Option<&Path>) -> Candidate {
 	let candidate = Candidate::new(claim.claim_id);
 	let Some((first, rest)) = claim.paths.split_first() else {
 		return candidate;
 	};
 
-	let path = first.as_path();
-	let relative = path.strip_prefix(root).unwrap_or(path);
-	let mut description = if relative.as_os_str().is_empty() {
-		".".to_owned()
-	} else {
-		relative.display().to_string()
-	};
+	let roots = std::iter::once(root).chain(canonical_root);
+	let label = paths::display_label(first.as_path(), roots);
+	let mut description = label.display().to_string();
 	if !rest.is_empty() {
 		description.push_str(&format!(" (+{} more)", rest.len()));
 	}

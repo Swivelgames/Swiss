@@ -129,6 +129,8 @@ fn shells_receive_claim_descriptions_separately_from_ids() {
 	);
 	let id = result["claim_id"].as_str().unwrap();
 	let description = "alice · api (+1 more)";
+	let child = root.join("child");
+	fs::create_dir(&child).unwrap();
 
 	for (shell, expected) in [
 		("bash", id.to_owned()),
@@ -136,19 +138,25 @@ fn shells_receive_claim_descriptions_separately_from_ids() {
 		("powershell", format!("{id}\t{description}")),
 		("zsh", format!("Active claims\n{id}\n{description}\n")),
 	] {
-		let output = command(root)
-			.env("TRINE_COMPLETE", shell)
-			.env("TRINE_COMPLETE_METADATA", "1")
-			.env("_CLAP_COMPLETE_INDEX", "2")
-			.args(["--", "swiss", "unclaim", id])
-			.output()
-			.unwrap();
-		assert!(output.status.success());
-		assert_eq!(
-			String::from_utf8(output.stdout).unwrap(),
-			expected,
-			"{shell}"
-		);
+		for (cwd, args) in [
+			(root, &["unclaim", id][..]),
+			(child.as_path(), &["--workspace=..", "unclaim", id]),
+		] {
+			let output = command(cwd)
+				.env("TRINE_COMPLETE", shell)
+				.env("TRINE_COMPLETE_METADATA", "1")
+				.env("_CLAP_COMPLETE_INDEX", args.len().to_string())
+				.args(["--", "swiss"])
+				.args(args)
+				.output()
+				.unwrap();
+			assert!(output.status.success(), "{shell} from {cwd:?}: {output:?}");
+			assert_eq!(
+				String::from_utf8(output.stdout).unwrap(),
+				expected,
+				"{shell} from {cwd:?}"
+			);
+		}
 	}
 }
 

@@ -4,7 +4,7 @@ pub mod names;
 use crate::problem::{Code, Problem};
 use std::{
 	fs, io,
-	path::{Component, PathBuf},
+	path::{Component, Path, PathBuf},
 };
 use trine::NativePath;
 
@@ -100,4 +100,22 @@ pub fn resolve(input: NativePath, requirement: Requirement) -> Result<Target, Pr
 /// Wrap an operating-system path for lossless transport through the hosts.
 pub fn native(path: PathBuf) -> NativePath {
 	NativePath::new(path).expect("filesystem paths and validated input contain no NUL")
+}
+
+/// Prefer a path relative to the first matching display root.
+pub(crate) fn display_label<'a>(
+	path: &'a Path,
+	roots: impl IntoIterator<Item = &'a Path>,
+) -> &'a Path {
+	let Some(relative) = roots
+		.into_iter()
+		.find_map(|root| path.strip_prefix(root).ok())
+	else {
+		return path;
+	};
+	if relative.as_os_str().is_empty() {
+		Path::new(".")
+	} else {
+		relative
+	}
 }

@@ -51,16 +51,12 @@ impl Render {
 	}
 
 	pub(super) fn path(&self, path: &Path) -> String {
-		let relative = self
+		let roots = self
 			.cwd
-			.iter()
-			.chain(&self.canonical_cwd)
-			.find_map(|cwd| path.strip_prefix(cwd).ok());
-		let path = match relative {
-			Some(path) if path.as_os_str().is_empty() => Path::new("."),
-			Some(path) => path,
-			None => path,
-		};
+			.as_deref()
+			.into_iter()
+			.chain(self.canonical_cwd.as_deref());
+		let path = crate::paths::display_label(path, roots);
 		let label = path
 			.to_str()
 			.map(field)
